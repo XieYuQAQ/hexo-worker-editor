@@ -358,7 +358,7 @@ a:hover { color: var(--accent-hover); }
 .save-state.saved { color: var(--ok); }
 .save-state.dirty { color: var(--warn); }
 
-/* 目录连接状态圆点：青绿=已连接，朱红=未连接（跟主题的 alert 色一致） */
+/* 连接状态圆点：统一规则——已连接（.on / .dot-green）= 绿色，未连接（默认 / .dot-gray）= 灰色 */
 .dir-dots { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; }
 .dir-dot {
   display: inline-flex;
@@ -379,26 +379,26 @@ a:hover { color: var(--accent-hover); }
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--err);
-  box-shadow: 0 0 0 2px rgba(207, 34, 46, .14);
+  background: var(--fg-faint);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, .05);
   flex: 0 0 auto;
 }
 .dir-dot.on { color: var(--fg-dim); }
 .dir-dot.on .dot-i {
-  background: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-soft);
+  background: var(--ok);
+  box-shadow: 0 0 0 2px rgba(45, 164, 78, .16);
 }
-/* 图库：绿灯（主题的 alert-tip 绿 #2da44e），跟 GitHub 的青色区分开 */
+/* 图库：显示时即已连接 GitHub，固定绿灯 */
 .dir-dot.dot-green .dot-i {
   background: var(--ok);
   box-shadow: 0 0 0 2px rgba(45, 164, 78, .16);
 }
-/* 评论：未登录时是灰灯，登录后由 JS 换成「已连接」的青色 */
+/* 未连接状态（如评论未登录）显式灰灯 */
 .dir-dot.dot-gray .dot-i {
   background: var(--fg-faint);
   box-shadow: 0 0 0 2px rgba(0, 0, 0, .05);
 }
-/* 悬停压深一档，让这两个入口看得出可点 */
+/* 悬停压深一档，让这几个入口看得出可点 */
 .dir-dot:hover, .dir-dot.on:hover { color: var(--fg); }
 
 /* ============================================================================

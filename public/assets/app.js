@@ -3538,6 +3538,7 @@
     if (!gh) return;
     var on = state.mode === 'github';
     gh.classList.toggle('on', on);
+    gh.classList.toggle('dot-gray', !on);
     var label = gh.querySelector('span');
     if (label) label.textContent = on ? ('GitHub · ' + state.posts.length + ' 篇') : 'GitHub';
     gh.title = on

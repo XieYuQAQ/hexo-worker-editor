@@ -3100,11 +3100,24 @@
     return i === -1 ? text.length : i;
   }
 
+  /** 指定行（行首绝对偏移）是否属于代码块：围栏行 / 围栏内 / 缩进代码 */
+  function lineIsCode(ls) {
+    var lines = bodyText().split('\n');
+    var pos = 0;
+    var st = { inFence: false };
+    for (var i = 0; i < lines.length; i += 1) {
+      var t = lineType(lines[i], st);
+      if (pos >= ls) return t === 'code' || t === 'fence';
+      pos += lines[i].length + 1;
+    }
+    return false;
+  }
+
   function insertNewline() {
     var info = selInfo();
     if (!info) return;
     var text = bodyText();
-    var ls = text.lastIndexOf('\n', info.a - 1) + 1;
+    var ls = info.a > 0 ? text.lastIndexOf('\n', info.a - 1) + 1 : 0;
     var le = eolOf(text, info.a);
     var cur = text.slice(ls, le);
     var prefix = nextPrefix(cur);
@@ -3113,8 +3126,33 @@
       applyText(text.slice(0, ls) + text.slice(le), ls);
       return;
     }
-    var payload = '\n' + prefix;
-    applyText(text.slice(0, info.b) + payload + text.slice(info.b), info.b + payload.length);
+    var after = text.slice(info.b);
+    var payload;
+    var caret;
+    if (prefix) {
+      // 列表 / 引用：续上同样的前缀，项与项之间不空行
+      payload = '\n' + prefix;
+      caret = info.b + payload.length;
+    } else if (lineIsCode(ls)) {
+      // 代码块内回车就是普通换行，不额外空行
+      payload = '\n';
+      caret = info.b + 1;
+    } else if (cur.trim() === '') {
+      // 空行上回车：只新增一个空行
+      payload = '\n';
+      caret = info.b + 1;
+    } else if (after.charAt(0) === '\n') {
+      // 行尾且后面还有下一行：补出空行（后面已有空行补 2 个换行，否则补 3 个），
+      // 光标落在新段落的位置（第一个空行之后）——这样输入的新段落
+      // 与上一段、下一段之间都各隔着一个空行
+      payload = after.charAt(1) === '\n' ? '\n\n' : '\n\n\n';
+      caret = info.b + 2;
+    } else {
+      // 文末 / 行中拆段：补一个空行，光标落到新段落行首
+      payload = '\n\n';
+      caret = info.b + payload.length;
+    }
+    applyText(text.slice(0, info.b) + payload + text.slice(info.b), caret);
   }
 
   function atLineStart() {

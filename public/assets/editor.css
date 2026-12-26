@@ -1075,8 +1075,20 @@ a:hover { color: var(--accent-hover); }
   overflow-wrap: break-word;
 }
 
-/* 段落 */
+/* 段落：与主题 p 的段落间距对齐——段落下间距 12px + 折叠空行 4px = 16px（主题 p margin-bottom: 16px） */
 .cl[data-t="p"] { margin: 0 0 12px; }
+
+/* 源码里的空行（段落之间的分隔行）在渲染态折叠：只留 4px 高度，
+   既让段落间距正好是主题的 16px，又保留一点点高度让方向键 / 鼠标能把光标移回空行；
+   光标进入该行（.editing）时展开成正常行高，可以继续编辑这个空行。 */
+.cl[data-t="p"]:empty:not(.editing) {
+  min-height: 0;
+  height: 4px;
+  line-height: 0;
+  margin: 0;
+  overflow: hidden;
+}
+.cl[data-t="p"]:empty.editing { margin-bottom: 0; }
 
 /* 标题：字号 / 字重 / 留白都照抄主题正文容器 */
 .cl[data-t="h1"] {
@@ -1100,12 +1112,20 @@ a:hover { color: var(--accent-hover); }
 .cl[data-t="h5"] { font-size: .875em; font-weight: 600; line-height: 1.25; margin: .6em 0 .3em; }
 .cl[data-t="h6"] { font-size: .85em; font-weight: 600; line-height: 1.25; margin: .6em 0 .3em; color: var(--fg-dim); }
 
-/* 引用：单边竖线会被圆角弯成月牙，主题也明确不给它圆角 */
+/* 引用：连续多行拼成一个整块——块内相邻行不留 margin，左侧竖线才能连成一条；
+   块尾下间距与主题 blockquote 一致（16px，上方间距由前一个块的 margin-bottom 提供），
+   内部行距紧凑，不再断断续续。 */
 .cl[data-t="quote"] {
   border-left: .25em solid var(--border);
   padding: 2px 1em;
-  margin: 0 0 12px;
+  margin: 0;
   color: var(--fg-dim);
+}
+.cl[data-t="quote"]:not(:has(+ .cl[data-t="quote"])) { margin-bottom: 16px; }
+/* 引用块里的空行（只有 > 标记）在渲染态压低高度，贴近网站引用内的段落间距 */
+.cl[data-t="quote"]:not(.editing):has(> .ed-i[data-i="mk"]:only-child) {
+  line-height: .9;
+  min-height: .9em;
 }
 
 /* 代码块：一个围栏块在 DOM 里是「``` + code… + ```」，

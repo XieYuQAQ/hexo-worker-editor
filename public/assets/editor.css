@@ -1041,6 +1041,12 @@ a:hover { color: var(--accent-hover); }
   border-color: var(--line-2);
 }
 .toolbar button:active { transform: translateY(1px); }
+/* 开关型按钮的激活态（如空行标记按钮）：和普通 hover 一样高亮，表示功能已开启 */
+.toolbar button.on {
+  background: var(--bg-3);
+  color: var(--fg-strong);
+  border-color: var(--line-2);
+}
 
 /* ============================================================================
  * 9. 正文：所见即所得（一行一个 div，文本就是原始 markdown）
@@ -1082,12 +1088,29 @@ a:hover { color: var(--accent-hover); }
    既让段落间距正好是主题的 16px，又保留一点点高度让方向键 / 鼠标能把光标移回空行；
    光标进入该行（.editing）时展开成正常行高，可以继续编辑这个空行。 */
 .cl[data-t="p"]:empty:not(.editing) {
+  position: relative;
   min-height: 0;
   height: 4px;
   line-height: 0;
   margin: 0;
-  overflow: hidden;
 }
+/* 折叠空行上的换行标记（类似 Word 的段落标记 ↵）：提示源码里这里有一行空行。
+   绝对定位浮在空行中间，不占额外高度；上下是段落的 margin 空白，不会压到正文。 */
+.cl[data-t="p"]:empty:not(.editing)::after {
+  content: '↵';
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 11px;
+  line-height: 1;
+  color: var(--fg-faint);
+  opacity: .75;
+  pointer-events: none;
+  user-select: none;
+}
+/* 工具栏按钮关闭空行标记时只隐藏符号，空行仍折叠、仍可被方向键 / 点击进入 */
+.body-editor.hide-breaks .cl[data-t="p"]:empty:not(.editing)::after { content: none; }
 .cl[data-t="p"]:empty.editing { margin-bottom: 0; }
 
 /* 标题：字号 / 字重 / 留白都照抄主题正文容器 */

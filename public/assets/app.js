@@ -2845,6 +2845,8 @@
   var TABLE_TPL = '| 列 1 | 列 2 | 列 3 |\n|:---|:---:|---:|\n| 内容 | 内容 | 内容 |\n| 内容 | 内容 | 内容 |';
 
   function action(name) {
+    // 空行标记开关只影响显示，只读（main 分支）时也要能用
+    if (name === 'breaks') return toggleBreakMarks();
     if (state.readOnly) { toast('main 分支只读，请先创建草稿', 'err'); return; }
     var ta = form.body;
     switch (name) {
@@ -2872,10 +2874,32 @@
       case 'center': return wrap('<div align="center">\n\n', '\n\n</div>', '居中内容');
       case 'details': return wrap('<details>\n<summary>展开查看</summary>\n\n', '\n\n</details>', '折叠内容');
       case 'bilibili': return videoDialog();
+      case 'breaks': return toggleBreakMarks();
       case 'undo': return jumpHistory(-1);
       case 'redo': return jumpHistory(1);
       default: return;
     }
+  }
+
+  /* ---------------- 空行标记（折叠空行上的 ↵ 符号，类似 Word 的段落标记） ---------------- */
+  var BREAK_KEY = 'hexo-editor:break-marks';
+
+  /** 显示/隐藏空行标记：只切换正文容器上的类，折叠空行本身仍可被方向键 / 点击进入 */
+  function applyBreakMarks(on) {
+    if (bodyEl) bodyEl.classList.toggle('hide-breaks', !on);
+    var btn = $('#btn-breaks');
+    if (btn) {
+      btn.classList.toggle('on', !!on);
+      btn.title = on ? '隐藏空行标记' : '显示空行标记';
+      btn.setAttribute('aria-pressed', String(!!on));
+    }
+  }
+
+  function toggleBreakMarks() {
+    // 当前是隐藏状态（有 hide-breaks 类）→ 点击后打开标记；当前显示 → 点击后隐藏
+    var on = bodyEl ? bodyEl.classList.contains('hide-breaks') : true;
+    applyBreakMarks(on);
+    try { localStorage.setItem(BREAK_KEY, on ? '1' : '0'); } catch (e) { /* 忽略存储失败 */ }
   }
 
   function colorDialog() {
@@ -3613,6 +3637,11 @@
    * ================================================================ */
   function bind() {
     cacheForm();
+
+    /* --- 空行标记开关：读取上次偏好（默认显示） --- */
+    var breakPref = '1';
+    try { breakPref = localStorage.getItem(BREAK_KEY) || '1'; } catch (e) { /* 忽略 */ }
+    applyBreakMarks(breakPref !== '0');
 
     /* --- 授权失败重试 / 登录过期提示 --- */
     var retryAuth = $('#btn-auth-retry');

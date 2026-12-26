@@ -2179,11 +2179,15 @@
     return bodyEl ? Array.prototype.slice.call(bodyEl.children) : [];
   }
 
-  /** 一行的纯文本（把 nbsp 还原成空格、把 <br> 还原成 \n，避免存盘时丢字符） */
+  /** 一行的纯文本（把 nbsp 还原成空格、把行内 <br> 还原成 \n；行尾占位 <br> 不算换行） */
   function textOf(node) {
     if (node.querySelector && node.querySelector('br')) {
       var parts = [];
-      Array.prototype.forEach.call(node.childNodes, function (c) {
+      var kids = Array.prototype.slice.call(node.childNodes);
+      // 浏览器会在空行或行尾补一个占位 <br>（否则光标无处安放），它不代表换行。
+      // 不排除它的话，删空一行会读出一个多余的 \n，触发重排后平白多出一行。
+      if (kids.length && kids[kids.length - 1].nodeName === 'BR') kids.pop();
+      kids.forEach(function (c) {
         if (c.nodeName === 'BR') parts.push('\n');
         else parts.push(c.textContent || '');
       });

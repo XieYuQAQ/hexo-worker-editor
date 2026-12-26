@@ -1,0 +1,14 @@
+{
+  "name": "hexo-online-editor",
+  "version": "1.0.0",
+  "private": true,
+  "description": "在线 Hexo 文章编辑器（独立版：静态前端 + Cloudflare Worker 代理）",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "tail": "wrangler tail"
+  },
+  "devDependencies": {
+    "wrangler": "^4.170.0"
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "hexo-online-editor",
+  // 2026-08-04 之后的 compatibility date 默认开启 nodejs_compat，
+  // worker/lib 里用到的 Buffer / node:crypto 无需额外加 flag。
+  "compatibility_date": "2026-12-02",
+  // 保留控制台配置的 GitHub App Client ID 与 Waline 地址等运行时变量。
+  "keep_vars": true,
+  "main": "worker/index.js",
+  // 独立版不绑定任何内部 Service，评论代理直接 fetch WALINE_UPSTREAM。
+  // 如果你的账号里另外部署了 Waline Worker 并希望走内部绑定，可自行加回：
+  // "services": [
+  //   { "binding": "WALINE_SERVICE", "service": "waline" }
+  // ],
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    // 独立部署在根路径：/ 由静态资源层解析到 public/index.html
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page",
+    // 只有这几类路径先进 Worker，其余请求直接由静态资源层响应（不计 Worker 调用）
+    "run_worker_first": [
+      "/api/github",
+      "/api/github/*",
+      "/api/comment",
+      "/api/comment/*",
+      "/comment/*",
+      "/comment"
+    ]
+  },
+  // 非敏感配置固化在仓库里，避免漏配导致授权失败。
+  // 注意：部署时这里的值会覆盖 dashboard 里的同名变量；
+  // 敏感的 client_secret / token_secret 仍然只能走 wrangler secret 或面板。
+  "vars": {
+    // 编辑器操作的 GitHub 仓库（owner/repo），按需改成你自己的仓库
+    "GITHUB_REPO": "your-github-name/your-hexo-repo",
+    // 必须与 GitHub App 设置里的 Callback URL 完全一致，
+    // 且要跟实际访问编辑器的域名同源，否则 gh_token 会写到别的主机上。
+    // 本地 wrangler dev 默认用 http://localhost:8787，部署上线后改成 https://你的域名/api/github/auth/callback
+    "GITHUB_AUTH_CALLBACK": "http://localhost:8787/api/github/auth/callback",
+    // 授权完成后回跳的路径
+    "GITHUB_AUTH_RETURN": "/",
+    // 可选：Waline 评论服务上游地址；不配置则评论相关接口返回 503
+    "WALINE_UPSTREAM": ""
+  },
+  "observability": {
+    "enabled": true
+  }
+}

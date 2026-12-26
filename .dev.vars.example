@@ -1,0 +1,14 @@
+# 本地开发机密：复制为 .dev.vars 并填入真实值（wrangler dev 会自动读取）
+# 线上部署用 `wrangler secret put <NAME>` 或 Cloudflare 面板配置，不要提交本文件。
+
+# GitHub App 的 Client ID（同时会从 wrangler.jsonc 的 vars 或面板读取）
+GITHUB_APP_CLIENT_ID=
+
+# GitHub App 的 Client Secret
+GITHUB_APP_CLIENT_SECRET=
+
+# 用来加密 gh_token Cookie 的随机长字符串（必填，例如 openssl rand -hex 32）
+GITHUB_TOKEN_SECRET=
+
+# 可选：Waline 评论服务上游地址
+# WALINE_UPSTREAM=https://your-waline.example.com

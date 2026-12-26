@@ -1,0 +1,16 @@
+# 依赖与构建产物
+node_modules/
+.wrangler/
+
+# 本地机密（含 GitHub App 密钥、token 加密密钥，绝不入库）
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+!.dev.vars.example
+!.env.example
+
+# 系统 / 编辑器
+.DS_Store
+Thumbs.db
+*.log

@@ -2784,20 +2784,40 @@
     applyText(next, start, start + sel.length);
   }
 
-  /** 给选中的每一行加前缀 */
+  /** 给选中的每一行加前缀（光标/选区保持原文字相对位置，不选中整行、不落到前缀前面） */
   function prefixLines(prefix, numbered) {
     var info = selInfo() || { a: lastAbs, b: lastAbs };
     var v = bodyText();
-    var lineStart = v.lastIndexOf('\n', info.a - 1) + 1;
+    // 文档第一行（绝对偏移 0）要单独处理：lastIndexOf('\n', -1) 会把负数钳成 0，
+    // 若首字符正好是换行会被误判成行首在 1，结果前缀插到第二行前面
+    var lineStart = info.a > 0 ? v.lastIndexOf('\n', info.a - 1) + 1 : 0;
     var lineEnd = v.indexOf('\n', info.b);
     if (lineEnd === -1) lineEnd = v.length;
-    var out = v.slice(lineStart, lineEnd).split('\n').map(function (line, i) {
+    var origLines = v.slice(lineStart, lineEnd).split('\n');
+    var deltas = [];
+    var out = origLines.map(function (line, i) {
       var p = numbered ? (i + 1) + '. ' : prefix;
-      if (line.indexOf(p) === 0) return line; // 已经有前缀 → 不改
+      if (line.indexOf(p) === 0) { deltas.push(0); return line; } // 已经有前缀 → 不改
+      deltas.push(p.length);
       return p + line;
     }).join('\n');
+
+    // 原偏移 → 新偏移：加上该行之前各行新增的前缀长度，再加上本行前缀。
+    // 行首光标（空行 / 行首）因此落在前缀之后，直接输入就是引用/列表内容。
+    function shift(abs) {
+      var pos = lineStart;
+      var added = 0;
+      for (var i = 0; i < origLines.length; i += 1) {
+        var end = pos + origLines[i].length;
+        if (abs <= end) return abs + added + deltas[i];
+        pos = end + 1;
+        added += deltas[i];
+      }
+      return abs + added;
+    }
+
     var next = v.slice(0, lineStart) + out + v.slice(lineEnd);
-    applyText(next, lineStart, lineStart + out.length);
+    applyText(next, shift(info.a), shift(info.b));
   }
 
   /**

@@ -1113,43 +1113,64 @@ a:hover { color: var(--accent-hover); }
 .body-editor.hide-breaks .cl[data-t="p"]:empty:not(.editing)::after { content: none; }
 .cl[data-t="p"]:empty.editing { margin-bottom: 0; }
 
-/* 标题：字号 / 字重 / 留白都照抄主题正文容器 */
-.cl[data-t="h1"] {
-  font-size: 2em;
+/* 标题：字号 / 字重 / 留白都照抄主题正文容器（h1-h6 margin 24px / 16px 固定值，
+   h1-h5 不设 color 继承正文色，只有 h6 用 --other-font-color） */
+.cl[data-t="h1"], .cl[data-t="h2"], .cl[data-t="h3"],
+.cl[data-t="h4"], .cl[data-t="h5"], .cl[data-t="h6"] {
+  margin-top: 24px;
+  margin-bottom: 16px;
   font-weight: 600;
   line-height: 1.25;
-  padding-bottom: .3em;
-  margin: .8em 0 .5em;
-  color: var(--fg-strong);
 }
-.cl[data-t="h2"] {
-  font-size: 1.5em;
-  font-weight: 600;
-  line-height: 1.25;
-  padding-bottom: .3em;
-  margin: .8em 0 .5em;
-  color: var(--fg-strong);
-}
-.cl[data-t="h3"] { font-size: 1.25em; font-weight: 600; line-height: 1.25; margin: .7em 0 .4em; }
-.cl[data-t="h4"] { font-size: 1em; font-weight: 600; line-height: 1.25; margin: .7em 0 .35em; }
-.cl[data-t="h5"] { font-size: .875em; font-weight: 600; line-height: 1.25; margin: .6em 0 .3em; }
-.cl[data-t="h6"] { font-size: .85em; font-weight: 600; line-height: 1.25; margin: .6em 0 .3em; color: var(--fg-dim); }
+.cl[data-t="h1"] { font-size: 2em; padding-bottom: .3em; }
+.cl[data-t="h2"] { font-size: 1.5em; padding-bottom: .3em; }
+.cl[data-t="h3"] { font-size: 1.25em; }
+.cl[data-t="h4"] { font-size: 1em; }
+.cl[data-t="h5"] { font-size: .875em; }
+.cl[data-t="h6"] { font-size: .85em; color: var(--fg-dim); }
 
 /* 引用：连续多行拼成一个整块——块内相邻行不留 margin，左侧竖线才能连成一条；
    块尾下间距与主题 blockquote 一致（16px，上方间距由前一个块的 margin-bottom 提供），
    内部行距紧凑，不再断断续续。 */
 .cl[data-t="quote"] {
   border-left: .25em solid var(--border);
-  padding: 2px 1em;
+  padding: 0 1em;
   margin: 0;
   color: var(--fg-dim);
 }
 .cl[data-t="quote"]:not(:has(+ .cl[data-t="quote"])) { margin-bottom: 16px; }
-/* 引用块里的空行（只有 > 标记）在渲染态压低高度，贴近网站引用内的段落间距 */
-.cl[data-t="quote"]:not(.editing):has(> .ed-i[data-i="mk"]:only-child) {
+/* 引用块里的空行（只有 > 标记）在渲染态压低高度，贴近网站引用内的段落间距。
+   判定必须靠 JS 打的 data-q="empty"：CSS 的 :only-child 只数元素子节点，
+   「隐藏的 marker span + 纯文本」的行也只有一个元素子节点，会被误判成空行，
+   line-height 压到 .9 之后长行一折行就互相重叠。 */
+.cl[data-t="quote"][data-q="empty"]:not(.editing) {
   line-height: .9;
   min-height: .9em;
 }
+
+/* 引用内的列表项与续行：网站是 blockquote > ul > li，
+   blockquote padding-left 1em + ul padding-left 2em → 文本左边缘 3em。
+   圆点 / 序号绝对定位在文本左侧，续行靠 padding-left 自然悬挂缩进。 */
+.cl[data-t="quote"][data-q="ul"],
+.cl[data-t="quote"][data-q="ol"],
+.cl[data-t="quote"][data-q="task"],
+.cl[data-t="quote"][data-q="task-done"],
+.cl[data-t="quote"][data-q="cont"] {
+  position: relative;
+  padding-left: 3em;
+}
+.cl[data-t="quote"][data-q="ul"]:not(.editing)::before,
+.cl[data-t="quote"][data-q="ol"]:not(.editing)::before,
+.cl[data-t="quote"][data-q="task"]:not(.editing)::before,
+.cl[data-t="quote"][data-q="task-done"]:not(.editing)::before {
+  position: absolute;
+  left: 1.9em;
+  color: var(--fg-faint);
+}
+.cl[data-t="quote"][data-q="ul"]:not(.editing)::before { content: '•'; }
+.cl[data-t="quote"][data-q="ol"]:not(.editing)::before { content: attr(data-n) '.'; }
+.cl[data-t="quote"][data-q="task"]:not(.editing)::before { content: '☐'; }
+.cl[data-t="quote"][data-q="task-done"]:not(.editing)::before { content: '☑'; color: var(--accent); }
 
 /* 代码块：一个围栏块在 DOM 里是「``` + code… + ```」，
    只有首尾两行是 fence，中间都是 code。所以外框只由首尾两行画，
@@ -1158,7 +1179,7 @@ a:hover { color: var(--accent-hover); }
 .cl[data-t="fence"], .cl[data-t="code"] {
   font-family: var(--mono);
   font-size: .85em;
-  line-height: 1.5;
+  line-height: 1.45;
   background: var(--code-bg);
   color: var(--fg);
   padding: 0 16px;
@@ -1166,46 +1187,82 @@ a:hover { color: var(--accent-hover); }
   border-right: 1px solid var(--border);
   white-space: pre-wrap;
 }
-/* 开头那行 ```：补上横边、上方圆角与内边距 */
+/* 开头那行 ```：补上横边、上方圆角与内边距。
+   padding 16px 与 margin-top 1em 都照主题 pre（padding: 16px + 浏览器默认 margin-top: 1em）。 */
 .cl[data-t="fence"]:not(.cl[data-t="code"] + .cl[data-t="fence"]) {
   border-top: 1px solid var(--border);
   border-top-left-radius: var(--radius);
   border-top-right-radius: var(--radius);
-  padding-top: 10px;
-  margin-top: 6px;
+  padding-top: 16px;
+  margin-top: 1em;
 }
-/* 结尾那行 ```：补下边、下方圆角与内边距 */
+/* 结尾那行 ```：补下边、下方圆角与内边距。
+   主题里 pre 的 margin-bottom 被 .highlight pre 归零，16px 由 figure.highlight 提供。 */
 .cl[data-t="code"] + .cl[data-t="fence"],
 .cl[data-t="fence"] + .cl[data-t="fence"] {
   border-bottom: 1px solid var(--border);
   border-bottom-left-radius: var(--radius);
   border-bottom-right-radius: var(--radius);
-  padding-bottom: 10px;
-  margin-bottom: 14px;
+  padding-bottom: 16px;
+  margin-bottom: 16px;
 }
-/* 围栏标记 ``` 本身压暗一点，别跟代码正文抢注意力 */
+/* 围栏标记 ``` 本身压暗一点，别跟代码正文抢注意力。
+   渲染态直接不显示（网站代码块里看不到 ```）：压成透明 + line-height: 0，
+   首尾行只剩 16px 内边距，与主题 pre 的 padding 对齐；光标进入时恢复原文。 */
 .cl[data-t="fence"] { color: var(--fg-dim); }
+.cl[data-t="fence"]:not(.editing) {
+  color: transparent;
+  line-height: 0;
+  min-height: 0;
+}
 .cl[data-t="fence"]::selection { background: rgba(95, 158, 160, .2); }
 
 .cl[data-t="table"] { font-family: var(--mono); font-size: .9em; color: var(--fg-dim); }
 .cl[data-t="html"] { font-family: var(--mono); font-size: .88em; color: var(--fg-dim); opacity: .75; }
-.cl[data-t="hr"] { color: var(--fg-faint); letter-spacing: .1em; margin: 12px 0; }
+/* 分隔线：与主题 hr 一致 —— .1em 高的实线、margin 24px 0。
+   渲染态把 `---` 原文压成透明并裁掉（原文仍在 DOM 里，读回 markdown 不变），
+   光标进入该行（.editing）时恢复成源码文字。 */
+.cl[data-t="hr"]:not(.editing) {
+  height: .1em;
+  min-height: 0;
+  margin: 24px 0;
+  padding: 0;
+  background-color: var(--border);
+  color: transparent;
+  line-height: 0;
+  overflow: hidden;
+}
+.cl[data-t="hr"].editing { color: var(--fg-faint); letter-spacing: .1em; margin: 12px 0; }
 
-/* 文本行默认给一点段间距，读起来像文章而不是代码清单 */
+/* 文本行默认给一点段间距，读起来像文章而不是代码清单。
+   padding-left 取主题 ul / ol 的 2em，圆点 / 序号绝对定位在文本左侧，
+   续行才能像网站那样悬挂缩进 —— inline 的 ::before 会让续行顶到圆点位置。 */
 .cl[data-t="ul"], .cl[data-t="ol"], .cl[data-t="task"], .cl[data-t="task-done"] {
+  position: relative;
   margin: 0 0 4px;
-  padding-left: 1.2em;
+  padding-left: 2em;
 }
 /* 列表 / 任务的圆点只在「渲染态」出现（正在编辑的那行留着原始 - 号） */
 .cl:not(.editing)[data-t="ul"]::before,
+.cl:not(.editing)[data-t="ol"]::before,
 .cl:not(.editing)[data-t="task"]::before,
 .cl:not(.editing)[data-t="task-done"]::before {
-  margin-right: .55em;
+  position: absolute;
+  left: 1em;
   color: var(--fg-faint);
 }
 .cl:not(.editing)[data-t="ul"]::before { content: '•'; }
+.cl:not(.editing)[data-t="ol"]::before { content: attr(data-n) '.'; }
 .cl:not(.editing)[data-t="task"]::before { content: '☐'; }
 .cl:not(.editing)[data-t="task-done"]::before { content: '☑'; color: var(--accent); }
+/* 列表最后一行下间距：主题 ul / ol 有 margin-bottom 16px。
+   编辑器列表后面通常还跟一行折叠空行（4px），所以这里给 12px 凑成 16px。 */
+.cl[data-t="ul"]:has(+ .cl[data-t="p"]:empty),
+.cl[data-t="ol"]:has(+ .cl[data-t="p"]:empty),
+.cl[data-t="task"]:has(+ .cl[data-t="p"]:empty),
+.cl[data-t="task-done"]:has(+ .cl[data-t="p"]:empty) {
+  margin-bottom: 12px;
+}
 
 /* 表格：连续多行 | a | b | 拼成一张真表。单元格文字由 ::before + attr() 画出来，
    原文留在隐藏的 span 里 → 读回 markdown 仍然是 | a | b | */
@@ -1213,19 +1270,19 @@ a:hover { color: var(--accent-hover); }
   display: grid;
   grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr));
   min-height: 0;
-  margin: 2px 0;
+  margin: 0;
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: 16px;
   color: var(--fg);
 }
 .cl[data-t="table"]:not(.editing) > .tc {
-  padding: 6px 12px;
+  padding: 8px 12px;
   border-right: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* 主题 th / td 是 overflow-wrap: anywhere：长命令、长链接在单元格内折行，
+     而不是把表格撑宽；这里原先是 nowrap + ellipsis 截断，与网站不一致 */
+  overflow-wrap: anywhere;
   background: var(--bg);
 }
 /* 首列的选择器要绕开隐藏的原文标记：每行 DOM 是
@@ -1272,20 +1329,24 @@ a:hover { color: var(--accent-hover); }
 .ed-i[data-i="mk"] { display: none; }
 .ed-i[data-i="b"] { font-weight: 600; }
 .ed-i[data-i="i"] { font-style: italic; }
-.ed-i[data-i="s"] { text-decoration: line-through; color: var(--fg-faint); }
-/* 行内代码：主题是 #cf222e 压在 #f6f8fa 上 */
+/* 主题 del 只有删除线，不改颜色 */
+.ed-i[data-i="s"] { text-decoration: line-through; }
+/* 行内代码：主题是 #cf222e 压在 #f6f8fa 上，padding .2em .4em、字号 85%、无圆角 */
 .ed-i[data-i="code"] {
   font-family: var(--mono);
-  font-size: .88em;
+  font-size: 85%;
   background: var(--bg-3);
   color: var(--inline-code);
-  border-radius: var(--radius-xs);
-  padding: 1px 6px;
+  padding: .2em .4em;
 }
+/* 链接：主题 a 默认不带下划线，hover 才出现 */
 .ed-i[data-i="a"] {
   color: var(--accent);
+  text-decoration: none;
+}
+.ed-i[data-i="a"]:hover {
+  color: var(--accent-hover);
   text-decoration: underline;
-  text-underline-offset: 2px;
 }
 
 /* 图片：真图直接显示；加载不出来才退回「🖼 alt」小徽标 */

@@ -2197,6 +2197,38 @@
     return 'p';
   }
 
+  /**
+   * 引用行（data-t="quote"）在剥掉 `> ` 之后还可能是什么。
+   * 网站把 `> - xxx` 渲染成 blockquote > ul > li，编辑器逐行渲染时要单独认出来，
+   * 否则 `- ` 会当成普通字面文本显示，既没有圆点也没有缩进。
+   *
+   * 返回值（写进 data-q）：
+   *   'empty'                  只有 `>` 的空引用行
+   *   'ul' | 'ol' | 'task' | 'task-done'   引用内的列表项
+   *   'cont'                   引用内列表项的续行（markdown 的 lazy continuation）
+   *   ''                       普通引用段落
+   *
+   * @param {string} text 整行原文
+   * @param {string} prevQ 上一行的 data-q（跨行传递，用来判断续行）
+   */
+  function quoteKind(text, prevQ) {
+    var m = LINE_RE.quote.exec(text);
+    if (!m) return '';
+    var rest = text.slice(m[0].length);
+    if (!rest.trim()) return 'empty';
+    if (LINE_RE.task.test(rest)) return /\[[xX]\]/.test(rest) ? 'task-done' : 'task';
+    if (LINE_RE.ul.test(rest)) return 'ul';
+    if (LINE_RE.ol.test(rest)) return 'ol';
+    // 新的块级元素会中断列表：标题 / 分隔线 / 围栏 / 表格 / HTML / 缩进代码
+    if (LINE_RE.atx.test(rest) || LINE_RE.fence.test(rest) || LINE_RE.indent.test(rest) ||
+        LINE_RE.htmlBlock.test(rest) || /^\s{0,3}\|/.test(rest) ||
+        /^\s{0,3}([-*_])(\1){2,}\s*$/.test(rest)) return '';
+    // lazy continuation：上一行是引用内列表项（或它自己的续行），这一行既不是空行也不是新块
+    if (prevQ === 'ul' || prevQ === 'ol' || prevQ === 'task' ||
+        prevQ === 'task-done' || prevQ === 'cont') return 'cont';
+    return '';
+  }
+
   function lineEls() {
     return bodyEl ? Array.prototype.slice.call(bodyEl.children) : [];
   }
@@ -2614,8 +2646,22 @@
     var text = raw;
     var marker = '', m;
     if (t.charAt(0) === 'h' && (m = LINE_RE.atx.exec(text))) { marker = m[0]; text = text.slice(m[0].length); }
-    else if (t === 'quote' && (m = LINE_RE.quote.exec(text))) { marker = m[0]; text = text.slice(m[0].length); }
+    else if (t === 'quote' && (m = LINE_RE.quote.exec(text))) {
+      marker = m[0]; text = text.slice(m[0].length);
+      // 引用内的列表项：把 `> ` 后面的列表标记也收进隐藏的 marker span，
+      // 圆点 / 序号交给 CSS ::before 画；原文仍能靠 textOf() 完整读回。
+      var q = lineEl.getAttribute('data-q');
+      var lm = null;
+      if (q === 'ul' || q === 'task' || q === 'task-done') lm = LINE_RE.task.exec(text) || LINE_RE.ul.exec(text);
+      else if (q === 'ol') lm = LINE_RE.ol.exec(text);
+      if (lm) { marker += lm[0]; text = text.slice(lm[0].length); }
+    }
     else if ((t === 'ul' || t === 'task' || t === 'task-done') && (m = LINE_RE.task.exec(text) || LINE_RE.ul.exec(text))) {
+      marker = m[0]; text = text.slice(m[0].length);
+    }
+    else if (t === 'ol' && (m = LINE_RE.ol.exec(text))) {
+      // 有序列表：序号收进隐藏的 marker，交给 CSS ::before 按 data-n 画，
+      // 这样续行才能悬挂缩进（序号留在文本流里的话续行会顶到序号位置）。
       marker = m[0]; text = text.slice(m[0].length);
     }
     if (marker) lineEl.appendChild(el('span', { class: 'ed-i', 'data-i': 'mk', text: marker }));
@@ -2636,11 +2682,44 @@
     });
   }
 
+  /** 给一行算并写上引用附加类型 data-q；返回 q，供下一行判续行 */
+  function applyQuoteKind(l, text, prevQ) {
+    var q = l.getAttribute('data-t') === 'quote' ? quoteKind(text, prevQ) : '';
+    if (q) l.setAttribute('data-q', q);
+    else l.removeAttribute('data-q');
+    return q;
+  }
+
+  /** 有序列表的序号写进 data-n，交给 CSS ::before 画（引用内与引用外同一套） */
+  function applyListNum(l, text, t, q) {
+    var m = null;
+    if (q === 'ol') {
+      var qm = LINE_RE.quote.exec(text);
+      m = qm ? LINE_RE.ol.exec(text.slice(qm[0].length)) : null;
+    } else if (t === 'ol') {
+      m = LINE_RE.ol.exec(text);
+    }
+    if (m) l.setAttribute('data-n', m[2]);
+    else if (l.hasAttribute('data-n')) l.removeAttribute('data-n');
+  }
+
   function refreshTypes() {
     var st = { inFence: false };
+    var prevQ = '';
+    // 拖选期间不做 DOM 手术：重建某一行会销毁选区所在的文本节点（与 syncActiveLine 同理）
+    var info = selInfo();
+    var dragging = !!(info && info.a !== info.b);
     lineEls().forEach(function (l) {
-      var t = lineType(textOf(l), st);
+      var text = textOf(l);
+      var t = lineType(text, st);
       if (l.getAttribute('data-t') !== t) l.setAttribute('data-t', t);
+      var before = l.getAttribute('data-q') || '';
+      var q = applyQuoteKind(l, text, prevQ);
+      applyListNum(l, text, t, q);
+      // data-q 变了说明这行的 marker 剥离范围也变了（列表标记收不收进隐藏 span），
+      // 得重建 DOM 才一致；正在编辑的那行保持原文不动。
+      if (!dragging && before !== q && l !== activeLine) decorateLine(l);
+      prevQ = q;
     });
   }
 
@@ -2715,12 +2794,18 @@
     suppress = true;
     bodyEl.innerHTML = '';
     var st = { inFence: false };
+    var prevQ = '';
     String(text == null ? '' : text).split(/\r?\n/).forEach(function (t) {
       var d = document.createElement('div');
       d.className = 'cl';
       d.setAttribute('data-t', lineType(t, st));
       d.textContent = t;
       bodyEl.appendChild(d);
+      // 引用附加类型必须在 decorateAll 之前算好：decorateLine 靠 data-q
+      // 决定引用内的列表标记收不收进隐藏的 marker span
+      var q = applyQuoteKind(d, t, prevQ);
+      applyListNum(d, t, d.getAttribute('data-t'), q);
+      prevQ = q;
     });
     activeLine = null;
     suppress = false;

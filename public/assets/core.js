@@ -17,9 +17,12 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  /** 新建文章时的字段顺序（来自语料里 51/89 篇的主流顺序） */
-  var CANONICAL_ORDER = ['title', 'abbrlink', 'description', 'tags', 'date', 'cover'];
-  var KNOWN_FIELDS = ['title', 'abbrlink', 'description', 'tags', 'date', 'cover'];
+  /**
+   * 新建文章时的字段顺序（来自语料里 51/89 篇的主流顺序）。
+   * updated 紧跟 date：实测 67/68 篇已有 updated 的文章都是这个位置。
+   */
+  var CANONICAL_ORDER = ['title', 'abbrlink', 'description', 'tags', 'date', 'updated', 'cover'];
+  var KNOWN_FIELDS = ['title', 'abbrlink', 'description', 'tags', 'date', 'updated', 'cover'];
   var KEY_RE = /^([A-Za-z_][A-Za-z0-9_-]*)[ \t]*:(.*)$/;
 
   /* ------------------------------------------------------------------ *
@@ -295,12 +298,21 @@
     if (doc.fields.date) {
       doc.fields.date.hasTime = hasTimePart(doc.fields.date.value);
     }
+    if (doc.fields.updated) {
+      // 记下原值是否带时间：updated 刷新时要用它决定写「日期」还是「日期 时间」，
+      // 避免把原本只有 YYYY-MM-DD 的文章改写成带时间（与 date 同样的处理）。
+      doc.fields.updated.hasTime = hasTimePart(doc.fields.updated.value);
+    }
     return doc;
   }
 
   function ensureFields(doc) {
     KNOWN_FIELDS.forEach(function (key) {
       if (!doc.fields[key]) {
+        // updated 是可选字段：原文件没有就**不补**空 field。
+        // 补了的话 shouldEmit() 在 isNew 时会把它当成已知字段写出空的 `updated:`，
+        // 让本来没有 updated 的文章平白多出一行（草稿恢复走的就是 isNew 路径）。
+        if (key === 'updated') return;
         var value = key === 'tags' ? [] : '';
         if (key === 'date') value = '';
         // touched:false + 没在 present 里 → 解析态下不会凭空写进 front matter
@@ -335,6 +347,14 @@
    * 原文件里没有的只有「新建文章」才补齐。
    */
   function shouldEmit(doc, key) {
+    // updated 例外：它是可选字段，原文件没有时只有「真的写入了非空值」才输出。
+    // 否则 isNew 路径（草稿恢复）会给本来没有 updated 的文章写出空的 `updated:`。
+    if (key === 'updated') {
+      var f = doc.fields.updated;
+      if (!f) return false;
+      if (doc.present && doc.present.updated) return true;
+      return !!f.touched && String(f.value == null ? '' : f.value).trim() !== '';
+    }
     if (doc.isNew) return Object.prototype.hasOwnProperty.call(doc.fields, key);
     return !!doc.present[key] || (doc.fields[key] && doc.fields[key].touched);
   }
@@ -361,6 +381,12 @@
     }
     if (key === 'date') {
       return ['date: ' + (v ? String(v) : formatDateTime(new Date()))];
+    }
+    if (key === 'updated') {
+      // 跟 date 一样直接写字面量：formatScalar 会把 2026-12-26 10:36:35 当成数字开头而加引号。
+      // 被清空时不输出这一行（等于删掉 updated），而不是留一个空的 `updated:`。
+      var uv = String(v == null ? '' : v).trim();
+      return uv ? ['updated: ' + uv] : [];
     }
     return [key + ': ' + formatScalar(v)];
   }
@@ -407,6 +433,54 @@
     return (doc.bom || '') + head + eol + doc.body;
   }
 
+  /**
+   * 浅拷贝一份去掉 updated 的文档，用于判断「除 updated 外是否还有变更」。
+   * 保存时靠它区分「内容真的改了」和「只是 updated 自己不一样」——
+   * 后者（用户手工改 updated、或上次保存刚写过 updated）不应该再被保存时刻覆盖。
+   * @param {Doc} doc
+   * @returns {Doc}
+   */
+  function withoutUpdated(doc) {
+    var d = {
+      keyOrder: (doc.keyOrder || []).filter(function (k) { return k !== 'updated'; }),
+      fields: {},
+      present: {},
+      unknown: {},
+      body: doc.body,
+      eol: doc.eol,
+      hasFront: doc.hasFront,
+      raw: doc.raw,
+      bom: doc.bom,
+      frontPrefix: (doc.frontPrefix || []).slice(),
+      isNew: doc.isNew
+    };
+    Object.keys(doc.fields || {}).forEach(function (k) {
+      if (k !== 'updated') d.fields[k] = doc.fields[k];
+    });
+    Object.keys(doc.present || {}).forEach(function (k) {
+      if (k !== 'updated') d.present[k] = doc.present[k];
+    });
+    Object.keys(doc.unknown || {}).forEach(function (k) {
+      if (k !== 'updated') d.unknown[k] = doc.unknown[k];
+    });
+    return d;
+  }
+
+  /**
+   * 文档相对某份原始文本是否有「实质变更」（忽略 updated 自身）。
+   * 原始文本为空（新文章 / 尚未落盘）时一律视为有变更。
+   * @param {Doc} doc
+   * @param {string} raw
+   * @returns {boolean}
+   */
+  function hasContentChange(doc, raw) {
+    if (!doc) return false;
+    if (raw == null || raw === '') return true;
+    var now = stringifyPost(withoutUpdated(doc));
+    var base = stringifyPost(withoutUpdated(parsePost(raw)));
+    return now !== base;
+  }
+
   /** 新建空文档 */
   function createPost(fields) {
     var now = new Date();
@@ -424,15 +498,38 @@
     KNOWN_FIELDS.forEach(function (key) {
       var v = key === 'tags' ? [] : '';
       if (key === 'date') v = formatDateTime(now);
+      // 新建文章就带上 updated（与 date 同一时刻、同一本地字面格式）：
+      // 站点 updated_option: 'mtime'，而 Cloudflare 每次构建都重新 clone，
+      // 没有 updated 的文章 lastmod 会随部署漂移。
+      if (key === 'updated') v = formatDateTime(now);
       doc.fields[key] = { value: v, touched: true, raw: null };
       doc.present[key] = true;
-      if (key === 'date') doc.fields[key].hasTime = true;
+      if (key === 'date' || key === 'updated') doc.fields[key].hasTime = true;
     });
     if (fields) {
       Object.keys(fields).forEach(function (k) {
         set(doc, k, fields[k]);
       });
     }
+    return doc;
+  }
+
+  /**
+   * 把 updated 刷成指定时刻（默认当前），用于「内容确有变更」时记录最后修改时间。
+   * 保留原格式：原值只有日期（YYYY-MM-DD）时只写日期，不改写成带时间，
+   * 免得和语料里既有写法不一致；原值带时间或原本没有 updated 时写完整本地时间字面量。
+   * @param {Doc} doc
+   * @param {Date} [when]
+   * @returns {Doc}
+   */
+  function touchUpdated(doc, when) {
+    if (!doc) return doc;
+    var d = when instanceof Date ? when : new Date();
+    var f = doc.fields.updated;
+    var dateOnly = !!(f && f.raw && f.hasTime === false);
+    var value = dateOnly ? formatDate(d) : formatDateTime(d);
+    set(doc, 'updated', value);
+    if (doc.fields.updated) doc.fields.updated.hasTime = !dateOnly;
     return doc;
   }
 
@@ -711,6 +808,11 @@
     var abbr = String(get(doc, 'abbrlink') || '').trim();
     if (!abbr) issues.push({ field: 'abbrlink', level: 'warn', message: 'abbrlink 为空：执行 hexo generate 后会自动填入' });
 
+    var updated = String(get(doc, 'updated') || '').trim();
+    if (updated && !parseDate(updated)) {
+      issues.push({ field: 'updated', level: 'warn', message: 'updated 格式应为 YYYY-MM-DD 或 YYYY-MM-DD HH:mm:ss' });
+    }
+
     return issues;
   }
 
@@ -807,6 +909,9 @@
     parsePost: parsePost,
     stringifyPost: stringifyPost,
     createPost: createPost,
+    touchUpdated: touchUpdated,
+    withoutUpdated: withoutUpdated,
+    hasContentChange: hasContentChange,
     get: get,
     set: set,
     validate: validate,

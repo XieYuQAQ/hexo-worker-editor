@@ -433,6 +433,7 @@
     ['title', 'abbrlink', 'description', 'date', 'cover'].forEach(function (k) {
       form[k] = $('#f-' + k);
     });
+    form.updated = $('#f-updated');
     form.tagsInput = $('#f-tags-input');
     form.tagsChips = $('#tags-chips');
     form.fileName = $('#file-name');
@@ -466,6 +467,7 @@
     form.description.value = String(Core.get(p.doc, 'description') || '');
     form.date.value = String(Core.get(p.doc, 'date') || '');
     form.cover.value = String(Core.get(p.doc, 'cover') || '');
+    form.updated.value = String(Core.get(p.doc, 'updated') || '');
     renderBody(p.doc.body, null, null, false);
     renderChips();
     applyLocks();
@@ -501,6 +503,10 @@
       p.sha = data.sha;
       p.loaded = true;
       p.readOnly = !p.draft || p.removed;
+      // 重新从远端读入会覆盖 doc：之前手工改的 updated 已经不在文档里了，
+      // 标记必须一并作废，否则保存时既不会写回手工值、也不会自动刷新 updated。
+      // （草稿恢复路径自己在调用 openPost 前设 updatedManual，不走这里。）
+      p.updatedManual = false;
       rememberMeta(p, p.doc);
       openPost(p, { skipDraftCheck: true });
       reindex();
@@ -521,6 +527,10 @@
     if (ro) {
       if (form.abbrlink) form.abbrlink.disabled = true;
       if (form.date) form.date.disabled = true;
+      if (form.updated) form.updated.disabled = true;
+    } else if (form.updated) {
+      // 只读解除时 updated 要恢复可编辑（date 由 applyLocks 单独管锁）
+      form.updated.disabled = false;
     }
     if (bodyEl) bodyEl.setAttribute('contenteditable', ro ? 'false' : 'true');
 
@@ -1441,6 +1451,15 @@
     var branch = 'draft/' + abbr;
     var oldPath = source.path;
     var oldKey = oldPath ? draftKey({ projectId: source.projectId, path: oldPath }) : '';
+
+    // updated 只在「除 updated 外确有变更」时才刷成保存时刻。
+    // 基线是 source.raw（打开/上次保存时的文本）：只打开未改、只改文件名、
+    // 只恢复草稿都不会触发；手工改过的 updated（source.updatedManual）也保留不覆盖。
+    // 站点 updated_option: 'mtime' + Cloudflare 每次重新 clone，没有 updated 的文章
+    // sitemap lastmod 与 article:modified_time 会随部署漂移，所以必须写进 front matter。
+    if (!source.updatedManual && Core.hasContentChange(source.doc, source.raw)) {
+      Core.touchUpdated(source.doc, new Date());
+    }
     var text = Core.stringifyPost(source.doc);
 
     // 每次换基底都核对编辑开始时的文件版本，也检查改名的目标是否已被占用。
@@ -1514,6 +1533,9 @@
       source.name = name;
       source.sha = blobSha;
       source.raw = text;
+      // 基线已推进到刚写入的文本：下次保存若内容没再变，hasContentChange 就是 false，
+      // updated 不会被二次刷新；手工标记也要清掉，否则这篇文章永远不再自动更新。
+      source.updatedManual = false;
       source.draft = { branch: branch, base: base, head: commitSha };
       source.readOnly = false;
       source.editing = true;
@@ -3288,6 +3310,8 @@
         pendingName: p.pendingName,
         isNew: !!p.isNew,
         savedOnce: !!p.savedOnce,
+        // 手工改过 updated 要跟着草稿走，否则恢复后保存会被保存时刻覆盖
+        updatedManual: !!p.updatedManual,
         baseRaw: p.raw
       }));
       return true;
@@ -3317,6 +3341,7 @@
           id: uid(), path: path, name: parts[parts.length - 1], projectId: state.projectId,
           pendingName: saved.pendingName,
           doc: Core.parsePost(saved.text, { isNew: true }), raw: saved.baseRaw || '',
+          updatedManual: !!saved.updatedManual,
           handle: null, dirty: true, savedOnce: false, isNew: true
         });
       });
@@ -3345,11 +3370,14 @@
       if (saved.isNew === true) { p.isNew = true; p.savedOnce = false; }
       p.doc = Core.parsePost(saved.text, { isNew: p.isNew });
       p.pendingName = saved.pendingName || p.pendingName;
+      p.updatedManual = !!saved.updatedManual;
       var keepDirty = true;
       openPost(p, { keepDirty: keepDirty, skipDraftCheck: true, skipDraftCommit: true });
       toast('已恢复草稿，记得保存', 'ok');
     } else if (choice === 'discard') {
       clearDraft(p);
+      // 丢弃草稿回到远端版本：手工 updated 也一并作废
+      p.updatedManual = false;
       if (p.isNew && !p.raw) {
         state.posts = state.posts.filter(function (x) { return x !== p; });
         p.dirty = false;
@@ -3721,6 +3749,46 @@
       }
       // 格式不合法时保留红框：输入还没被接受，不能把警告悄悄擦掉
     };
+
+    /* --- updated（最后修改时间）--- */
+    // 手工改过就记 updatedManual：保存时不再用保存时刻覆盖用户填的值。
+    // 留空 = 删除该字段（core 的 shouldEmit/emitField 会整行不输出）。
+    function markUpdatedManual() {
+      if (state.current) state.current.updatedManual = true;
+    }
+    form.updated.oninput = function () {
+      var v = form.updated.value.trim();
+      if (v && !Core.parseDate(v)) {
+        // 与 date 一致：格式暂不合法只标红，不静默丢弃输入
+        form.updated.classList.add('invalid');
+      } else {
+        form.updated.classList.remove('invalid');
+      }
+      markUpdatedManual();
+      setField('updated', v);
+    };
+    form.updated.onblur = function () {
+      var v = form.updated.value.trim();
+      var d = Core.parseDate(v);
+      if (d) {
+        var normalized = Core.hasTimePart(v) ? Core.formatDateTime(d) : Core.formatDate(d);
+        form.updated.value = normalized;
+        markUpdatedManual();
+        setField('updated', normalized);
+        form.updated.classList.remove('invalid');
+      }
+    };
+    var btnUpdatedNow = $('#btn-updated-now');
+    if (btnUpdatedNow) {
+      btnUpdatedNow.onclick = function () {
+        if (!state.current) return;
+        var now = Core.formatDateTime(new Date());
+        form.updated.value = now;
+        form.updated.classList.remove('invalid');
+        markUpdatedManual();
+        setField('updated', now);
+      };
+    }
 
     /* --- 标签输入 --- */
     form.tagsInput.onkeydown = function (e) {
